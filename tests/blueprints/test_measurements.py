@@ -164,7 +164,7 @@ def test_validation_and_arithmetic_use_one_sample_per_source():
         reads[entity] += 1
         return run.states.get(entity, "unknown") if reads[entity] == 1 else "unavailable"
 
-    run.env.globals["states"] = changing_state
+    run.env.globals["states"].read = changing_state
     payload = run.run()[0]
     assert payload["pgrid"] == -1200
     assert payload["ppv"] == 4000  # Existing sum semantics are unchanged.

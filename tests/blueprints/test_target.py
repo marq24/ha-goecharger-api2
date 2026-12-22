@@ -1,7 +1,7 @@
 """Routing regressions: render actual YAML and run the upstream service method."""
 import pytest
 
-from harness import BlueprintRun, dispatch
+from harness import BlueprintRun, ServiceValidationError, dispatch
 
 
 @pytest.mark.parametrize("target,entity", [("entry_a", "car_a"), ("entry_b", "car_b"), ("", "car_a")])
@@ -20,7 +20,7 @@ def test_routes_all_paths(target, entity, daylight, trigger, connected):
         assert "configid" not in payload
     expected = (-1200, 2000, 0) if daylight else (0, 0, 0)
     assert tuple(payload[key] for key in ("pgrid", "ppv", "pakku")) == expected
-    writes = dispatch(payload)
+    writes = dispatch(payload, available=("entry_a", "entry_b") if target else ("entry_a",))
     assert len(writes[target or "entry_a"]) == 1
     assert sum(len(value) for value in writes.values()) == 1
 
@@ -55,8 +55,13 @@ def test_entry_from_wrong_integration_is_rejected():
 
 def test_entry_disappearing_after_render_does_not_select_another_charger():
     payload = BlueprintRun(target="entry_a").run()[0]
-    with pytest.raises(KeyError):
+    with pytest.raises(ServiceValidationError, match="disabled or invalid"):
         dispatch(payload, available=("entry_b",))
+
+
+def test_legacy_payload_never_defaults_to_one_of_multiple_chargers():
+    with pytest.raises(ServiceValidationError, match="multiple"):
+        dispatch(BlueprintRun().run()[0])
 
 
 def test_string_and_list_car_selectors():

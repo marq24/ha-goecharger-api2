@@ -33,7 +33,7 @@ def test_extra_phase_entries_are_not_read_or_summed(tail, target):
         reads[entity] += 1
         return run.states.get(entity, 'unknown')
 
-    run.env.globals['states'] = read
+    run.env.globals['states'].read = read
     expected = {'pgrid': -250, 'ppv': 2000, 'pakku': 0}
     if target:
         expected['configid'] = target

@@ -9,6 +9,7 @@ import ast
 import logging
 import math
 from numbers import Number
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -40,9 +41,40 @@ def is_number(value):
         return False
 
 
+class ServiceValidationError(Exception):
+    """Local stand-in for HA's rejected service call."""
+
+
+def as_timestamp(value, default=None):
+    try:
+        dt = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+        return dt.timestamp() if dt.tzinfo else default
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+class States:
+    """Support both states(id) and states[id] in the actual YAML."""
+
+    def __init__(self, run):
+        self.run = run
+        self.read = lambda entity: run.states.get(entity, "unknown")
+
+    def __call__(self, entity):
+        return self.read(entity)
+
+    def __getitem__(self, entity):
+        if entity not in self.run.states:
+            return None
+        return SimpleNamespace(entity_id=entity, state=self(entity),
+                               last_reported=self.run.reports.get(entity, self.run.now))
+
+
 class BlueprintRun:
     def __init__(self, inputs=None, states=None, target="", connected="on",
-                 registry=None, entries=None, daylight=True, second=0, trigger="tick"):
+                 registry=None, entries=None, daylight=True, second=0, trigger="tick", reports=None):
+        self.now = datetime(2026, 1, 1, 12, 0, second, tzinfo=timezone.utc)
+        self.reports = reports or {}
         self.document = yaml.load(BLUEPRINT.read_text(encoding="utf-8"), Loader=Loader)
         self.inputs = {}
         for name, value in self.document["blueprint"]["input"].items():
@@ -63,12 +95,13 @@ class BlueprintRun:
         self.daylight, self.trigger = daylight, trigger
         self.env = SandboxedEnvironment(undefined=StrictUndefined)
         self.env.globals.update(
-            states=lambda entity: self.states.get(entity, "unknown"),
+            states=States(self),
             expand=self.expand,
             config_entry_id=lambda entity: self.registry.get(entity),
             config_entry_attr=lambda entry, attr: self.entries.get(entry) if attr == "domain" else None,
             is_number=is_number,
-            now=lambda: SimpleNamespace(second=second),
+            now=lambda: self.now,
+            as_timestamp=as_timestamp,
         )
         self.variables = {}
         self.calls = []
@@ -154,9 +187,12 @@ def dispatch(payload, available=("entry_a", "entry_b")):
     tree = ast.parse((ROOT / "custom_components/goecharger_api2/service.py").read_text())
     service = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                    and node.name == "GoeChargerApiV2Service")
-    method = next(node for node in service.body if isinstance(node, ast.AsyncFunctionDef)
-                  and node.name == "set_pv_data")
-    module = ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[]))
+    methods = [node for node in service.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name in ("set_pv_data", "get_coordinator")]
+    keys = ast.parse((ROOT / "custom_components/goecharger_api2/pygoecharger_ha/keys.py").read_text(encoding="utf-8"))
+    finite = next(node for node in keys.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "is_finite_number")
+    module = ast.fix_missing_locations(ast.Module(body=[finite, *methods], type_ignores=[]))
     coordinators = {
         entry: SimpleNamespace(name=entry, _serial="example", intg_type="charger", mode="LAN",
                                async_write_key=AsyncMock(return_value={})) for entry in available
@@ -165,10 +201,15 @@ def dispatch(payload, available=("entry_a", "entry_b")):
                  "INTG_TYPE": SimpleNamespace(CHARGER=SimpleNamespace(value="charger")),
                  "Tag": SimpleNamespace(IDS=SimpleNamespace(key="ids")),
                  "_LOGGER": logging.getLogger(__name__),
-                 "_COORDINATOR_PER_CONFIGENTRYID_MAP": coordinators}
+                 "ServiceValidationError": ServiceValidationError, "math": math,
+                 "_COORDINATOR_PER_CONFIG_ENTRY_ID_MAP": coordinators}
     exec(compile(module, "upstream/service.py", "exec"), namespace)
     # All awaited calls are immediate AsyncMocks; no event loop or sockets are needed.
-    coroutine = namespace["set_pv_data"](None, SimpleNamespace(data=payload, return_response=False))
+    entries = SimpleNamespace(async_get_entry=lambda key: SimpleNamespace(disabled_by=None)
+                              if key in coordinators else None)
+    instance = SimpleNamespace(_hass=SimpleNamespace(config_entries=entries))
+    instance.get_coordinator = lambda call: namespace["get_coordinator"](instance, call)
+    coroutine = namespace["set_pv_data"](instance, SimpleNamespace(data=payload, return_response=False))
     try:
         coroutine.send(None)
     except StopIteration:

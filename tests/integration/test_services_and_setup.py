@@ -19,7 +19,6 @@ from custom_components.goecharger_api2 import (
     async_setup,
     async_setup_entry,
     async_unload_entry,
-    entry_update_listener,
 )
 from custom_components.goecharger_api2 import service as service_module
 from custom_components.goecharger_api2.const import DOMAIN, SERVICE_SET_PV_DATA, SERVICE_STOP_CHARGING
@@ -339,13 +338,6 @@ async def test_failed_platform_unload_keeps_everything(hass, setup_patches):
     with patch.object(hass.config_entries, "async_unload_platforms", AsyncMock(return_value=False)):
         assert await async_unload_entry(hass, entry) is False
     assert entry.entry_id in hass.data[DOMAIN] and hass.services.has_service(DOMAIN, SERVICE_SET_PV_DATA)
-
-
-async def test_changed_entry_is_reloaded(hass):
-    entry = make_entry(hass)
-    with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload:
-        await entry_update_listener(hass, entry)
-    reload.assert_awaited_once_with(entry.entry_id)
 
 
 async def test_yaml_setup_is_accepted_and_ignored(hass):
