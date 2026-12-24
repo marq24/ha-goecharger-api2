@@ -8,13 +8,6 @@ from typing import Any, Final
 
 from aiohttp import ClientConnectionError
 
-from .pygoecharger_ha.const import SCHEDULE_WEEKDAY_BITS
-
-try:
-    from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
-except ImportError:
-    from homeassistant.helpers.typing import UNDEFINED as HA_UNDEFINED
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_HOST,
@@ -30,15 +23,17 @@ from homeassistant.const import (
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, Event, SupportsResponse, CoreState
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import (
-    device_registry as device_reg
-)
+from homeassistant.helpers import device_registry as device_reg
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.event import async_track_time_interval, async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.loader import async_get_integration
+try:
+    from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
+except ImportError:
+    from homeassistant.helpers.typing import UNDEFINED as HA_UNDEFINED
 
 from custom_components.goecharger_api2.pygoecharger_ha import (
     GoeChargerApiV2Bridge,
@@ -47,6 +42,7 @@ from custom_components.goecharger_api2.pygoecharger_ha import (
     TargetedEvent,
     NonNullDict
 )
+from custom_components.goecharger_api2.pygoecharger_ha.const import SCHEDULE_WEEKDAY_BITS
 from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
 from .const import (
     LAN,
@@ -75,7 +71,6 @@ WEBSOCKET_WATCHDOG_INTERVAL: Final = timedelta(minutes=5, seconds=1)
 COMMUNICATION_MODE_WEBSOCKET: Final = "WEBSOCKET"
 COMMUNICATION_MODE_HTTPGET: Final = "HTTPGET"
 ACTIVE_CHARGER_COUNTER: Final = "active_charger_counter"
-IGNORE_CONFIG_ENTRY_UPDATES = False
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     if config_entry.version == 1:
@@ -131,14 +126,11 @@ async def verify_usage(hass: HomeAssistant, config_entry: ConfigEntry, lang_map)
                                                              notification_id=notify_id)
 
                         all_entries = hass.config_entries.async_entries(DOMAIN)
-                        global IGNORE_CONFIG_ENTRY_UPDATES
-                        IGNORE_CONFIG_ENTRY_UPDATES = True
                         ts = int(time_module.time())
                         for a_entry in all_entries:
                             new_data = {**a_entry.data}
                             new_data["verify_usage_notification"] = ts
                             hass.config_entries.async_update_entry(a_entry, data=new_data)
-                        IGNORE_CONFIG_ENTRY_UPDATES = False
                         async def auto_dismiss_in_4_h():
                             try:
                                 await asyncio.sleep(4*60*60)
@@ -146,7 +138,7 @@ async def verify_usage(hass: HomeAssistant, config_entry: ConfigEntry, lang_map)
                                 _LOGGER.debug(f"auto_dismiss() cancelled")
                             await hass.services.async_call("persistent_notification", "dismiss", {"notification_id": notify_id})
 
-                        # show the message for 4h ater the start - then auto cancel it
+                        # show the message for 4h after the start - then auto cancel it
                         config_entry.async_create_background_task(hass, auto_dismiss_in_4_h(), name="auto_dismiss_notification")
 
                     except BaseException as e:
@@ -234,8 +226,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             _LOGGER.debug(f"async_setup_entry(): starting watchdog delayed... (when EVENT_HOMEASSISTANT_STARTED is fired)")
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, coordinator.start_watchdog)
 
-    config_entry.async_on_unload(config_entry.add_update_listener(entry_update_listener))
-
     if run_verify_usage:
         async def _async_handle_boot_complete(event):
             config_entry.async_create_background_task(hass, verify_usage(hass, config_entry, lang_map), name="verify_usage")
@@ -271,14 +261,6 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
 
     return unload_ok
 
-
-async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
-    global IGNORE_CONFIG_ENTRY_UPDATES
-    if not IGNORE_CONFIG_ENTRY_UPDATES:
-        _LOGGER.debug(f"entry_update_listener(): called for entry: {config_entry.entry_id}")
-        await hass.config_entries.async_reload(config_entry.entry_id)
-    else:
-        _LOGGER.debug(f"entry_update_listener(): IGNORE for entry: {config_entry.entry_id} (IGNORE_CONFIG_ENTRY_UPDATES=True)")
 
 class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
 

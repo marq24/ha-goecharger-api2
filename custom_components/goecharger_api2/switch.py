@@ -9,9 +9,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from custom_components.goecharger_api2.pygoecharger_ha import INTG_TYPE
-from . import GoeChargerDataUpdateCoordinator, GoeChargerBaseEntity, Tag
+from custom_components.goecharger_api2.pygoecharger_ha.const import SCHEDULE_RULE_COUNT
+from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
+
+from . import GoeChargerDataUpdateCoordinator, GoeChargerBaseEntity
 from .const import DOMAIN, SWITCH_SENSORS, CONTROLLER_SWITCH_SENSORS, ExtSwitchEntityDescription
-from .pygoecharger_ha.const import SCHEDULE_RULE_COUNT
 
 _LOGGER = logging.getLogger(__name__)
 

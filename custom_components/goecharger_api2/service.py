@@ -10,8 +10,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from custom_components.goecharger_api2.const import WAN
-from custom_components.goecharger_api2.pygoecharger_ha.const import INTG_TYPE, SCHEDULE_RULE_COUNT, \
-    SCHEDULE_WEEKDAY_BITS
+from custom_components.goecharger_api2.pygoecharger_ha.const import INTG_TYPE, SCHEDULE_RULE_COUNT, SCHEDULE_WEEKDAY_BITS
 from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag, is_finite_number
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
