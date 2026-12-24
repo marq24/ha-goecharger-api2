@@ -11,6 +11,17 @@
         "charger": "go-eCharger (default)",
         "controller": "go-eController"
       }
+    },
+    "schedule_weekdays": {
+      "options": {
+        "monday": "01 Monday",
+        "tuesday": "02 Tuesday",
+        "wednesday": "03 Wednesday",
+        "thursday": "04 Thursday",
+        "friday": "05 Friday",
+        "saturday": "06 Saturday",
+        "sunday": "07 Sunday"
+      }
     }
   },
   "config": {
@@ -84,7 +95,30 @@
       "fields": {
         "configid": {"name":  "Specify the go-eCharger", "description": "The ConfigEntryID of this Integration - Only activate this field, if you have more then one go-eCharger configured in your home assistant installation."}
       }
+    },
+    "set_schedule": {
+      "name": "Set charging schedule",
+      "description": "Create or update a charging schedule rule. Only provided fields are changed; the complete rule set is written in one request.",
+      "fields": {
+        "configid":   {"name": "Specify the go-eCharger", "description": "The ConfigEntryID of this Integration - Only activate this field, if you have more then one go-eCharger configured in your home assistant installation."},
+        "index":      {"name": "Schedule slot", "description": "1-based rule number. Select an existing slot or the next free slot (maximum 10)."},
+        "enabled":    {"name": "Enabled", "description": "Enable or disable this schedule rule."},
+        "days":       {"name": "Weekdays", "description": "Select the weekdays on which this rule applies."},
+        "start":      {"name": "Start time", "description": "Time when this rule starts."},
+        "end":        {"name": "End time", "description": "Time when this rule ends."},
+        "behavior":   {"name": "Charging behavior", "description": "Allow or block charging during the selected period."},
+        "pv_surplus": {"name": "Use PV surplus", "description": "Apply the PV surplus variant of the selected charging behavior."}
+      }
+    },
+    "delete_schedule": {
+      "name": "Delete charging schedule rule",
+      "description": "Delete a schedule slot and shift subsequent rules down. Deleting the last remaining rule writes an empty rule list.",
+      "fields": {
+        "configid": {"name": "Specify the go-eCharger", "description": "The ConfigEntryID of this Integration - Only activate this field, if you have more then one go-eCharger configured in your home assistant installation."},
+        "index":    {"name": "Schedule slot", "description": "1-based number of the existing rule to delete."}
+      }
     }
+
   },
   "entity": {
     "binary_sensor": {
@@ -548,7 +582,8 @@
       "cards_7_energy": {"name": "Energy Card 7"},
       "cards_8_energy": {"name": "Energy Card 8"},
       "cards_9_energy": {"name": "Energy Card 9"},
-      "cards_10_energy": {"name": "Energy Card 10"}
+      "cards_10_energy": {"name": "Energy Card 10"},
+      "sch_rules": {"name": "Charging Schedules"}
     },
     "switch": {
       "acp": {"name": "Allow Charge Pause (car compatibility)"},
@@ -578,7 +613,17 @@
       "iim_3": {"name": "Invert Internal 4"},
       "iim_4": {"name": "Invert Internal 5"},
       "iim_5": {"name": "Invert Internal 6"},
-      "ocppe": {"name": "OCPP enabled"}
+      "ocppe": {"name": "OCPP enabled"},
+      "sch_rules_0": {"name": "Schedule 01"},
+      "sch_rules_1": {"name": "Schedule 02"},
+      "sch_rules_2": {"name": "Schedule 03"},
+      "sch_rules_3": {"name": "Schedule 04"},
+      "sch_rules_4": {"name": "Schedule 05"},
+      "sch_rules_5": {"name": "Schedule 06"},
+      "sch_rules_6": {"name": "Schedule 07"},
+      "sch_rules_7": {"name": "Schedule 08"},
+      "sch_rules_8": {"name": "Schedule 09"},
+      "sch_rules_9": {"name": "Schedule 10"}
     }
   }
 }

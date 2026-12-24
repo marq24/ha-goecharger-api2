@@ -11,6 +11,17 @@
         "charger": "go-eCharger (default)",
         "controller": "go-eController"
       }
+    },
+    "schedule_weekdays": {
+      "options": {
+        "monday": "01 Montag",
+        "tuesday": "02 Dienstag",
+        "wednesday": "03 Mittwoch",
+        "thursday": "04 Donnerstag",
+        "friday": "05 Freitag",
+        "saturday": "06 Samstag",
+        "sunday": "07 Sonntag"
+      }
     }
   },
   "config": {
@@ -83,6 +94,28 @@
       "description": "Stellt sicher, dass der go-eCharger den Ladevorgang stoppt. Nach 5 Minuten wird in den Standardmodus zurückgekehrt",
       "fields": {
         "configid": {"name":  "Der zu verwendende go-eCharger", "description": "Die ConfigEntryID der Integration - Aktiviere dieses Feld nur, wenn Du mehr als einen go-eCharger in Deiner HA-Installation konfiguriert hast."}
+      }
+    },
+    "set_schedule": {
+      "name": "Ladezeitplan festlegen",
+      "description": "Erstellt oder aktualisiert eine Ladezeitplanregel. Nicht angegebene Einstellungen bleiben erhalten. Alle Regeln werden gemeinsam in einem Aufruf übertragen.",
+      "fields": {
+        "configid":   {"name": "Der zu verwendende go-eCharger", "description": "Die ConfigEntryID der Integration - Aktiviere dieses Feld nur, wenn Du mehr als einen go-eCharger in Deiner HA-Installation konfiguriert hast."},
+        "index":      {"name": "Zeitplanplatz", "description": "Regelnummer ab 1. Wähle einen vorhandenen oder den nächsten freien Platz (maximal 10)."},
+        "enabled":    {"name": "Aktiviert", "description": "Aktiviert oder deaktiviert diese Zeitplanregel."},
+        "days":       {"name": "Wochentage", "description": "Wähle die Wochentage aus, an denen diese Regel gelten soll."},
+        "start":      {"name": "Startzeit", "description": "Uhrzeit, zu der diese Regel beginnt."},
+        "end":        {"name": "Endzeit", "description": "Uhrzeit, zu der diese Regel endet."},
+        "behavior":   {"name": "Ladeverhalten", "description": "Laden im gewählten Zeitraum erlauben oder sperren."},
+        "pv_surplus": {"name": "PV-Überschuss verwenden", "description": "Verwendet die PV-Überschuss-Variante des ausgewählten Ladeverhaltens."}
+      }
+    },
+    "delete_schedule": {
+      "name": "Ladezeitplanregel löschen",
+      "description": "Löscht einen Zeitplanplatz. Nachfolgende Regeln rücken auf. Beim Löschen der letzten Regel wird eine leere Regelliste übertragen.",
+      "fields": {
+        "configid": {"name":  "Der zu verwendende go-eCharger", "description": "Die ConfigEntryID der Integration - Aktiviere dieses Feld nur, wenn Du mehr als einen go-eCharger in Deiner HA-Installation konfiguriert hast."},
+        "index":    {"name": "Zeitplanplatz", "description": "Regelnummer ab 1, die gelöscht werden soll."}
       }
     }
   },
@@ -548,7 +581,9 @@
       "cards_7_energy": {"name": "Lademenge Karte 7"},
       "cards_8_energy": {"name": "Lademenge Karte 8"},
       "cards_9_energy": {"name": "Lademenge Karte 9"},
-      "cards_10_energy": {"name": "Lademenge Karte 10"}
+      "cards_10_energy": {"name": "Lademenge Karte 10"},
+
+      "sch_rules": {"name": "Ladepläne"}
     },
     "switch": {
       "acp": {"name": "Ladepausen zulassen (Fahrzeug Kompatibilität)"},

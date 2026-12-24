@@ -29,7 +29,7 @@ FILTER_IDS_ADDON: Final = ",pakku,ppv,pgrid"
 FILTER_TIMES_ADDON: Final = ",rbt,fsptws,inva,lbp,lccfc,lccfi,lcctc,lfspt,lmsc,lpsc,lcs"
 
 FILTER_ALL_STATES: Final = "alw,acu,adi,amt,atp,awcp,car,{CARDS_ENERGY_FILTER},cbl,ccu,ccw,cdi,cll,cus,ctrls,deltaa,deltap,di1,err,eto,ffb,fhz,fsp,fsptws,inva,lbp,lccfc,lccfi,lcctc,lck,lfspt,lmsc,loa,lpsc,mcpea,mmp,modelStatus,nif,nrg,pakku,pgrid,pha,pnp,ppv,pvopt_averagePAkku,pvopt_averagePGrid,pvopt_averagePPv,pwm,rbc,rbt,rfb,rssi,rst,tcl,tlf,tls,tma,tpa,trx,wh,wsms,wst"
-FILTER_ALL_CONFIG: Final = "acp,acs,ama,amp,ara,ate,att,awc,awe,awp,bac,{CARDS_ID_FILTER},cch,cco,cfi,cid,clp,cmse,ct,cwc,cwe,dwo,esk,fmt,fna,frc,frm,fst,fup,fzf,hai,hsa,iso2ena,lbr,lmo,loe,lof,log,lop,lot,loty,lse,map,mca,mci,mcpd,mptwt,mpwst,nmo,ocppe,pgt,po,psh,psm,psmd,rdbf,rdbs,rdef,rdes,rdre,rdpl,sch_satur,sch_sund,sch_week,sdp,sh,spl3,su,sua,sumd,tds,tof,upo,ust,zfo"
+FILTER_ALL_CONFIG: Final = "acp,acs,ama,amp,ara,ate,att,awc,awe,awp,bac,{CARDS_ID_FILTER},cch,cco,cfi,cid,clp,cmse,ct,cwc,cwe,dwo,esk,fmt,fna,frc,frm,fst,fup,fzf,hai,hsa,iso2ena,lbr,lmo,loe,lof,log,lop,lot,loty,lse,map,mca,mci,mcpd,mptwt,mpwst,nmo,ocppe,pgt,po,psh,psm,psmd,rdbf,rdbs,rdef,rdes,rdre,rdpl,sch_satur,sch_sund,sch_week,sch_rules,sdp,sh,spl3,su,sua,sumd,tds,tof,upo,ust,zfo"
 
 FILTER_NOT_USED: Final = "mcc,mcca,mce,mcr,mcs,mcu,men,mlr,mlra,mqcn,mqg,mqss,msb,msp,msr,mtp,ocppai,ocppi,rdbfe,rdbse,rdefe,rdese,rdree,rdple"
 
@@ -106,6 +106,26 @@ CT_VALUES_MAP: Final = {
     CT_VALUES.DACIASPRING.value:            "daciaSpring",
     CT_VALUES.MERCEDES.value:               "mercedes",
     CT_VALUES.SSANGYONG.value:              "ssangyong"
+}
+
+SCHEDULE_RULE_COUNT = 10
+SCHEDULE_WEEKDAY_BITS: Final = {
+    "monday": 2,
+    "tuesday": 4,
+    "wednesday": 8,
+    "thursday": 16,
+    "friday": 32,
+    "saturday": 64,
+    "sunday": 1,
+}
+SCHEDULE_WEEKDAY_IN_WEEK_BITS: Final = {
+    "1": 2,
+    "2": 4,
+    "3": 8,
+    "4": 16,
+    "5": 32,
+    "6": 64,
+    "7": 1,
 }
 
 TRANSLATIONS: Final = {
@@ -283,8 +303,20 @@ TRANSLATIONS: Final = {
         "cll_minchargingcurrent": "Min. Ladestrom",
         "cll_requestedcurrent": "Angeforderter Ladestrom",
         "cll_temperaturecurrentlimit": "Stromlimit Temperatur",
-        "cll_unsymetrycurrentlimit": "Stromlimit Asymmetrie"
-    },
+        "cll_unsymetrycurrentlimit": "Stromlimit Asymmetrie",
+        "sch_rules": {
+            "monday":   "Mo",
+            "tuesday":  "Di",
+            "wednesday":"Mi",
+            "thursday": "Do",
+            "friday":   "Fr",
+            "saturday": "Sa",
+            "sunday":   "So",
+        },
+        "with_pv_plus": "mit PV Überschuss",
+        "allow": "laden am",
+        "block": "gesperrt am"
+},
     "en": {
         "verify_usage_title": "Wouldn't you like to support the development ?",
         "verify_usage_msg": "You have more than 8 active 'go-e APIv2 Connect' integration entries. As a heavy user, you might consider supporting its further development and maintenance.\n\nPlease visit the [project go-e APIv2 Connect at GitHub](https://github.com/marq24/ha-goecharger-api2/blob/main/docs/SUPPORT.md) to learn more.\n\nThanks for your attention @marq24",
@@ -428,6 +460,18 @@ TRANSLATIONS: Final = {
         "cll_minchargingcurrent": "Min. charging Current",
         "cll_requestedcurrent": "Requested Current",
         "cll_temperaturecurrentlimit": "Current-limit Temperature",
-        "cll_unsymetrycurrentlimit": "Current-limit Unsymetry"
+        "cll_unsymetrycurrentlimit": "Current-limit Unsymetry",
+        "sch_rules": {
+            "monday":   "Mon",
+            "tuesday":  "Tue",
+            "wednesday":"Wed",
+            "thursday": "Thu",
+            "friday":   "Fri",
+            "saturday": "Sat",
+            "sunday":   "Sun",
+        },
+        "with_pv_plus": "with PV surplus",
+        "allow": "allow at",
+        "block": "block at"
     }
 }

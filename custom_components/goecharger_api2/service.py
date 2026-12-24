@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import logging
 from numbers import Number
+from copy import deepcopy
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import ServiceCall, HomeAssistant
@@ -9,7 +10,8 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from custom_components.goecharger_api2.const import WAN
-from custom_components.goecharger_api2.pygoecharger_ha.const import INTG_TYPE
+from custom_components.goecharger_api2.pygoecharger_ha.const import INTG_TYPE, SCHEDULE_RULE_COUNT, \
+    SCHEDULE_WEEKDAY_BITS
 from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag, is_finite_number
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
@@ -40,6 +42,114 @@ class GoeChargerApiV2Service():
         _LOGGER.debug(f"__init__(): Added config entry {config.entry_id} to _COORDINATOR_PER_CONFIG_ENTRY_ID_MAP now: {len(_COORDINATOR_PER_CONFIG_ENTRY_ID_MAP)} entries")
 
         self._stop_in_progress = False
+
+    async def _write_schedule_rules(self, coordinator, rules):
+        try:
+            result = await coordinator.async_write_key(Tag.SCH_RULES.key, rules, require_ack=True)
+        except (ValueError, TypeError) as exc:
+            raise ServiceValidationError(f"Failed to write schedule: {exc}") from exc
+        if not isinstance(result, dict) or Tag.SCH_RULES.key not in result:
+            raise ServiceValidationError("Charger did not acknowledge schedule write")
+        # Update the sensor immediately; later charger updates remain authoritative.
+        if coordinator.data is not None:
+            coordinator.data[Tag.SCH_RULES.key] = deepcopy(result[Tag.SCH_RULES.key]) if isinstance(result[Tag.SCH_RULES.key], list) else deepcopy(rules)
+            coordinator.async_update_listeners()
+        return result
+
+    async def delete_schedule(self, call: ServiceCall):
+        """Delete a 1-based slot, compacting later slots; last deletion writes []."""
+        _, coordinator = self.get_coordinator(call)
+        current = (coordinator.data or {}).get(Tag.SCH_RULES.key)
+        if not isinstance(current, list):
+            raise ServiceValidationError("Schedule rules require charger firmware 60+")
+        index = call.data.get("index")
+        if type(index) is not int or not 1 <= index <= len(current):
+            raise ServiceValidationError("index must reference an existing schedule slot")
+        rules = deepcopy(current)
+        rules.pop(index - 1)
+        result = await self._write_schedule_rules(coordinator, rules)
+        if call.return_response:
+            return {"success": True, "response": result}
+        return None
+
+    async def set_schedule(self, call: ServiceCall):
+        """Set one schedule slot with human-friendly days, times and behavior."""
+        _, coordinator = self.get_coordinator(call)
+        if Tag.SCH_RULES.key not in coordinator.data:
+            raise ServiceValidationError("Schedule rules require charger firmware 60+")
+
+        current = coordinator.data.get(Tag.SCH_RULES.key)
+        if not isinstance(current, list):
+            raise ServiceValidationError("No schedule rules available from charger")
+
+        index = call.data.get("index")
+        if type(index) is not int or not 1 <= index <= min(len(current) + 1, SCHEDULE_RULE_COUNT):
+            raise ServiceValidationError(
+                "index must be an existing slot or the next free slot (1-based)"
+            )
+
+        rules = deepcopy(current)
+        if index == len(rules) + 1:
+            rules.append({
+                "enabled": False,
+                "weekdays": 0,
+                "begin": [0, 0, 0],
+                "end": [0, 0, 0],
+                "control": 1,
+        })
+        rule = dict(rules[index - 1])
+
+        if not isinstance(rule, dict):
+            raise ServiceValidationError("Selected schedule slot is invalid")
+        rule = dict(rule)
+
+        if "enabled" in call.data:
+            enabled = call.data["enabled"]
+            if type(enabled) is not bool:
+                raise ServiceValidationError("enabled must be a boolean")
+            rule["enabled"] = enabled
+
+        if "days" in call.data:
+            days = call.data["days"]
+            if not isinstance(days, list) or any(not isinstance(d, str) or d not in SCHEDULE_WEEKDAY_BITS for d in days):
+                raise ServiceValidationError("days must be a list of weekday names")
+            rule["weekdays"] = 0
+            for day in days:
+                rule["weekdays"] |= SCHEDULE_WEEKDAY_BITS[day]
+
+        for field, api_field in (("start", "begin"), ("end", "end")):
+            if field in call.data:
+                value = call.data[field]
+                if isinstance(value, datetime.time):
+                    parsed = value
+                elif isinstance(value, str):
+                    try:
+                        parsed = datetime.time.fromisoformat(value)
+                    except ValueError as exc:
+                        raise ServiceValidationError(f"{field} must be HH:MM or HH:MM:SS") from exc
+                else:
+                    raise ServiceValidationError(f"{field} must be a time")
+                if parsed.tzinfo is not None:
+                    raise ServiceValidationError(f"{field} must not include a timezone")
+                rule[api_field] = [parsed.hour, parsed.minute, parsed.second]
+
+        if "behavior" in call.data or "pv_surplus" in call.data:
+            old_control = rule.get("control")
+            if type(old_control) is not int or old_control not in (1, 2, 3, 4):
+                raise ServiceValidationError("Existing control value is invalid")
+            behavior = call.data.get("behavior", "allow" if old_control in (1, 3) else "block")
+            pv_surplus = call.data.get("pv_surplus", old_control in (3, 4))
+            if behavior not in ("allow", "block") or type(pv_surplus) is not bool:
+                raise ServiceValidationError("behavior must be allow/block and pv_surplus boolean")
+            rule["control"] = (1 if behavior == "allow" else 2) + (2 if pv_surplus else 0)
+
+        if not any(k in call.data for k in ("enabled", "days", "start", "end", "behavior", "pv_surplus")):
+            raise ServiceValidationError("No schedule values provided")
+        rules[index - 1] = rule
+        result = await self._write_schedule_rules(coordinator, rules)
+        if call.return_response:
+            return {"success": True, "response": result}
+        return None
 
     async def set_pv_data(self, call: ServiceCall):
         config_id, coordinator = self.get_coordinator(call)

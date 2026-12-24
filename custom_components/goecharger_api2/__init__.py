@@ -1,12 +1,20 @@
 import asyncio
 import logging
 import random
-import time
+import time as time_module
 from collections import ChainMap
 from datetime import timedelta
 from typing import Any, Final
 
 from aiohttp import ClientConnectionError
+
+from .pygoecharger_ha.const import SCHEDULE_WEEKDAY_BITS
+
+try:
+    from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
+except ImportError:
+    from homeassistant.helpers.typing import UNDEFINED as HA_UNDEFINED
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_HOST,
@@ -22,17 +30,15 @@ from homeassistant.const import (
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, Event, SupportsResponse, CoreState
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as device_reg
+from homeassistant.helpers import (
+    device_registry as device_reg
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.event import async_track_time_interval, async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.loader import async_get_integration
-try:
-    from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
-except ImportError:
-    from homeassistant.helpers.typing import UNDEFINED as HA_UNDEFINED
 
 from custom_components.goecharger_api2.pygoecharger_ha import (
     GoeChargerApiV2Bridge,
@@ -52,6 +58,8 @@ from .const import (
     STARTUP_MESSAGE,
     SERVICE_SET_PV_DATA,
     SERVICE_STOP_CHARGING,
+    SERVICE_SET_SCHEDULE,
+    SERVICE_DELETE_SCHEDULE,
     CONF_11KWLIMIT,
     CONF_INTEGRATION_TYPE,
     CONFIG_VERSION, CONFIG_MINOR_VERSION
@@ -67,6 +75,7 @@ WEBSOCKET_WATCHDOG_INTERVAL: Final = timedelta(minutes=5, seconds=1)
 COMMUNICATION_MODE_WEBSOCKET: Final = "WEBSOCKET"
 COMMUNICATION_MODE_HTTPGET: Final = "HTTPGET"
 ACTIVE_CHARGER_COUNTER: Final = "active_charger_counter"
+IGNORE_CONFIG_ENTRY_UPDATES = False
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     if config_entry.version == 1:
@@ -112,7 +121,7 @@ async def verify_usage(hass: HomeAssistant, config_entry: ConfigEntry, lang_map)
         if loaded_entries:
             if len(loaded_entries) > 8:
                 last_notify_ts = int(loaded_entries[0].data.get("verify_usage_notification", 0))
-                elapsed = time.time() - last_notify_ts
+                elapsed = time_module.time() - last_notify_ts
                 if elapsed > (60 * 24 * 60 * 60):
                     try:
                         notify_id = f"{DOMAIN}_verify_user_notification"
@@ -122,12 +131,14 @@ async def verify_usage(hass: HomeAssistant, config_entry: ConfigEntry, lang_map)
                                                              notification_id=notify_id)
 
                         all_entries = hass.config_entries.async_entries(DOMAIN)
-                        ts = int(time.time())
+                        global IGNORE_CONFIG_ENTRY_UPDATES
+                        IGNORE_CONFIG_ENTRY_UPDATES = True
+                        ts = int(time_module.time())
                         for a_entry in all_entries:
                             new_data = {**a_entry.data}
                             new_data["verify_usage_notification"] = ts
                             hass.config_entries.async_update_entry(a_entry, data=new_data)
-                            # BUT TO NO RELOAD HERE IN THIS CASE!!!
+                        IGNORE_CONFIG_ENTRY_UPDATES = False
                         async def auto_dismiss_in_4_h():
                             try:
                                 await asyncio.sleep(4*60*60)
@@ -203,6 +214,10 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             service = GoeChargerApiV2Service(hass, config_entry, coordinator)
             hass.services.async_register(DOMAIN, SERVICE_SET_PV_DATA, service.set_pv_data,
                                          supports_response=SupportsResponse.OPTIONAL)
+            hass.services.async_register(DOMAIN, SERVICE_SET_SCHEDULE, service.set_schedule,
+                                         supports_response=SupportsResponse.OPTIONAL)
+            hass.services.async_register(DOMAIN, SERVICE_DELETE_SCHEDULE, service.delete_schedule,
+                                         supports_response=SupportsResponse.OPTIONAL)
             hass.services.async_register(DOMAIN, SERVICE_STOP_CHARGING, service.stop_charging,
                                          supports_response=SupportsResponse.OPTIONAL)
         else:
@@ -218,6 +233,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
         else:
             _LOGGER.debug(f"async_setup_entry(): starting watchdog delayed... (when EVENT_HOMEASSISTANT_STARTED is fired)")
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, coordinator.start_watchdog)
+
+    config_entry.async_on_unload(config_entry.add_update_listener(entry_update_listener))
 
     if run_verify_usage:
         async def _async_handle_boot_complete(event):
@@ -249,15 +266,61 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
                         _LOGGER.info(f"async_unload_entry(): Unloading last active go-eCharger - will remove SERVICES")
                         hass.services.async_remove(DOMAIN, SERVICE_SET_PV_DATA)
                         hass.services.async_remove(DOMAIN, SERVICE_STOP_CHARGING)
+                        hass.services.async_remove(DOMAIN, SERVICE_SET_SCHEDULE)
+                        hass.services.async_remove(DOMAIN, SERVICE_DELETE_SCHEDULE)
 
     return unload_ok
 
+
+async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+    global IGNORE_CONFIG_ENTRY_UPDATES
+    if not IGNORE_CONFIG_ENTRY_UPDATES:
+        _LOGGER.debug(f"entry_update_listener(): called for entry: {config_entry.entry_id}")
+        await hass.config_entries.async_reload(config_entry.entry_id)
+    else:
+        _LOGGER.debug(f"entry_update_listener(): IGNORE for entry: {config_entry.entry_id} (IGNORE_CONFIG_ENTRY_UPDATES=True)")
 
 class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
 
     _debounced_update_task: asyncio.Task | None = None
     _watchdog = None
     _ws_start_task: asyncio.Task | None = None
+
+    def schedule_rule_summary(self,rules: list, index: int, short: bool = False) -> str | None:
+        """Return a localized schedule summary (1-based index)."""
+        if not isinstance(rules, list) or not 0 <= index < len(rules):
+            return None
+
+        rule = rules[index]
+        if not isinstance(rule, dict):
+            return None
+        weekdays = rule.get("weekdays", 0)
+        if type(weekdays) is not int or not 0 <= weekdays <= 127:
+            return None
+
+        translations = self.lang_map["sch_rules"]
+        days = [translations[day] for day, bit in SCHEDULE_WEEKDAY_BITS.items() if weekdays & bit]
+        try:
+            begin = rule["begin"]
+            end = rule["end"]
+
+            start_time = f"{begin[0]:02d}:{begin[1]:02d}"
+            end_time = f"{end[0]:02d}:{end[1]:02d}"
+
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+
+        control = rule.get("control")
+        if type(control) is not int or control not in (1, 2, 3, 4):
+            return None
+
+        behavior = "allow" if control in (1, 3) else "block"
+        pv_surplus = control in (3, 4)
+
+        prefix = "" if short else f"{self.lang_map.get(behavior, 'allow')} "
+        suffix = f" ({self.lang_map['with_pv_plus']})" if pv_surplus and not short else ""
+
+        return f"{prefix}{', '.join(days)}, {start_time} - {end_time}{suffix}"
 
     def __init__(self, hass: HomeAssistant, config_entry):
         self._watchdog = None
@@ -330,7 +393,7 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
             self._ws_data_update_notify_interval_in_seconds = 1
 
         # just to keep track if we allow a forced ws restart...
-        self._integration_start = time.time()
+        self._integration_start = time_module.time()
 
         # a MAP that contains all entities that are by the integration
         self.entities = {}
@@ -369,13 +432,13 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         """This method should be called when the integration wants that the current data of the coordinator will be updated"""
 
         # 1. ignoring all force update requests in the first 5 minutes after an integration restart...
-        delta_since_start = time.time() - self._integration_start
+        delta_since_start = time_module.time() - self._integration_start
         if delta_since_start < 300:
             _LOGGER.info(f"force_async_update_now(): Ignoring force update request in the first 5 minutes after integration restart - wait for {int(300-delta_since_start)} seconds before retrying.")
             return
 
         # 2. ignoring all force update requests after a fresh initialized ws_connection!
-        delta_since_ws_connect = time.time() - self.bridge.ws_connection_start
+        delta_since_ws_connect = time_module.time() - self.bridge.ws_connection_start
         if delta_since_ws_connect < 120:
             _LOGGER.info(f"force_async_update_now(): Ignoring force update request in the first 2 minutes after a fresh ws_connection - wait for {int(120-delta_since_ws_connect)} seconds before retrying.")
             return
@@ -557,7 +620,7 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         # ok, we have issues communicating with the Wallbox...
         # let's delay the next request at least by 2 minutes
         # to allow the wallbox to become alive again?!
-        self._CLIENT_COMMUNICATION_ERROR_TS = time.time()
+        self._CLIENT_COMMUNICATION_ERROR_TS = time_module.time()
         self._CLIENT_COMMUNICATION_ERROR_COUNT += 1
         if self._CLIENT_COMMUNICATION_ERROR_COUNT > 5:
             _LOGGER.warning(f"{msg}: Too many ClientConnectionError #{self._CLIENT_COMMUNICATION_ERROR_COUNT} while fetching data: {type(exception).__name__} - {exception} - will try to restart integration.", stack_info=True)
@@ -575,8 +638,8 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.debug(f"_async_update_data called (but websocket is active - no data will be requested!)")
             return self.data
         else:
-            if self._CLIENT_COMMUNICATION_ERROR_TS + CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS > time.time():
-                time_info = CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS - (time.time() - self._CLIENT_COMMUNICATION_ERROR_TS)
+            if self._CLIENT_COMMUNICATION_ERROR_TS + CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS > time_module.time():
+                time_info = CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS - (time_module.time() - self._CLIENT_COMMUNICATION_ERROR_TS)
                 _LOGGER.info(f"_async_update_data(): skipping update due to client communication error for the next {time_info} seconds")
                 return self.data
             if self._RESTART_TRIGGERED:
@@ -605,8 +668,8 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
                 raise UpdateFailed() from other
 
     async def async_write_key(self, key: str, value, entity: Entity = None, require_ack: bool = False) -> dict:
-        if self._CLIENT_COMMUNICATION_ERROR_TS + CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS > time.time():
-            time_info = CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS - (time.time() - self._CLIENT_COMMUNICATION_ERROR_TS)
+        if self._CLIENT_COMMUNICATION_ERROR_TS + CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS > time_module.time():
+            time_info = CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS - (time_module.time() - self._CLIENT_COMMUNICATION_ERROR_TS)
             _LOGGER.info(f"async_write_key(): skipping due to client communication error for the next {time_info} seconds")
             raise ValueError(f"async_write_key(): skipping due to client communication error for the next {time_info} seconds")
         if self._RESTART_TRIGGERED:
@@ -630,10 +693,9 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         _LOGGER.warning(f"async_write_key(): could not write single value: '{value}' to: {key} result was: {result}")
         raise ValueError(f"async_write_key(): could not write single value: '{value}' to: {key} result was: {result}")
 
-
     async def async_write_multiple_keys(self, attr:dict, key: str, value, entity: Entity = None) -> dict:
-        if self._CLIENT_COMMUNICATION_ERROR_TS + CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS > time.time():
-            time_info = CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS - (time.time() - self._CLIENT_COMMUNICATION_ERROR_TS)
+        if self._CLIENT_COMMUNICATION_ERROR_TS + CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS > time_module.time():
+            time_info = CLIENT_COMMUNICATION_ERROR_DELAY_IN_SECONDS - (time_module.time() - self._CLIENT_COMMUNICATION_ERROR_TS)
             _LOGGER.info(f"async_write_multiple_keys(): skipping due to client communication error for the next {time_info} seconds")
             raise ValueError(f"async_write_multiple_keys(): skipping due to client communication error for the next {time_info} seconds")
         if self._RESTART_TRIGGERED:
@@ -656,7 +718,6 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         # if we reach this point, the 'result' was None or empty - so we raise an exception...
         _LOGGER.warning(f"async_write_multiple_keys(): could not write multiple values: '{value}' to: {key} result was: {result}")
         raise ValueError(f"async_write_multiple_keys(): could not write multiple values: '{value}' to: {key} result was: {result}")
-
 
     async def read_versions(self):
         if not await self.bridge.read_versions() or not isinstance(self.bridge._versions, NonNullDict):

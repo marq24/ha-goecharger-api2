@@ -1,4 +1,5 @@
 import logging
+from copy import deepcopy
 from typing import Literal
 
 from homeassistant.components.switch import SwitchEntity
@@ -8,8 +9,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from custom_components.goecharger_api2.pygoecharger_ha import INTG_TYPE
-from . import GoeChargerDataUpdateCoordinator, GoeChargerBaseEntity
+from . import GoeChargerDataUpdateCoordinator, GoeChargerBaseEntity, Tag
 from .const import DOMAIN, SWITCH_SENSORS, CONTROLLER_SWITCH_SENSORS, ExtSwitchEntityDescription
+from .pygoecharger_ha.const import SCHEDULE_RULE_COUNT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,6 +26,16 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
             if coordinator.is_valid_charger_entity(description):
                 entity = GoeChargerSwitch(coordinator, description)
                 entities.append(entity)
+
+        for a_idx in range(SCHEDULE_RULE_COUNT):
+            description = ExtSwitchEntityDescription(
+                key=Tag.SCH_RULES.key,
+                idx=a_idx,
+                icon="mdi:calendar-clock",
+                icon_off="mdi:calendar-remove",
+            )
+            entity = GoeChargerSwitch(coordinator, description)
+            entities.append(entity)
     else:
         for description in CONTROLLER_SWITCH_SENSORS:
             entity = GoeChargerSwitch(coordinator, description)
@@ -44,10 +56,18 @@ class GoeChargerSwitch(GoeChargerBaseEntity, SwitchEntity):
                 if self.data_key in self.coordinator.data:
                     # we have to write all values of the object... [not only the set one]
                     obj = self.coordinator.data[self.data_key]
-                    if self.entity_description.is_zero_or_one:
-                        obj[self.entity_description.idx] = 1
+                    if self.data_key == Tag.SCH_RULES.key:
+                        if isinstance(obj, list) and len(obj) > int(self.entity_description.idx):
+                            obj = deepcopy(obj)
+                            obj[int(self.entity_description.idx)]["enabled"] = True
+                        else:
+                            _LOGGER.warning(f"async_turn_on: for {self.data_key} with index not found in data: {len(self.coordinator.data)}")
+                            return "unavailable"
                     else:
-                        obj[self.entity_description.idx] = True
+                        if self.entity_description.is_zero_or_one:
+                            obj[self.entity_description.idx] = 1
+                        else:
+                            obj[self.entity_description.idx] = True
                 else:
                     _LOGGER.warning(f"async_turn_on: for {self.data_key} with index not found in data: {len(self.coordinator.data)}")
                     return "unavailable"
@@ -70,10 +90,18 @@ class GoeChargerSwitch(GoeChargerBaseEntity, SwitchEntity):
                 if self.data_key in self.coordinator.data:
                     # we have to write all values of the object... [not only the set one]
                     obj = self.coordinator.data[self.data_key]
-                    if self.entity_description.is_zero_or_one:
-                        obj[self.entity_description.idx] = 0
+                    if self.data_key == Tag.SCH_RULES.key:
+                        if isinstance(obj, list) and len(obj) > int(self.entity_description.idx):
+                            obj = deepcopy(obj)
+                            obj[int(self.entity_description.idx)]["enabled"] = False
+                        else:
+                            _LOGGER.warning(f"async_turn_on: for {self.data_key} with index not found in data: {len(self.coordinator.data)}")
+                            return "unavailable"
                     else:
-                        obj[self.entity_description.idx] = False
+                        if self.entity_description.is_zero_or_one:
+                            obj[self.entity_description.idx] = 0
+                        else:
+                            obj[self.entity_description.idx] = False
                 else:
                     _LOGGER.warning(f"async_turn_off: for {self.data_key} with index not found in data: {len(self.coordinator.data)}")
                     return "unavailable"
@@ -95,7 +123,16 @@ class GoeChargerSwitch(GoeChargerBaseEntity, SwitchEntity):
             if self.coordinator.data is not None:
                 if self.data_key in self.coordinator.data:
                     if self.entity_description.idx is not None:
-                        value = self.coordinator.data[self.data_key][self.entity_description.idx]
+                        if self.data_key == Tag.SCH_RULES.key:
+                            # return the boolean value instantly...
+                            value = self.coordinator.data[self.data_key]
+                            if isinstance(value, list) and len(value) > int(self.entity_description.idx):
+                                value = value[self.entity_description.idx]
+                                if isinstance(value, dict) and "enabled" in value:
+                                    return bool(value["enabled"])
+                            return False
+                        else:
+                            value = self.coordinator.data[self.data_key][self.entity_description.idx]
                     else:
                         value = self.coordinator.data[self.data_key]
                 else:
@@ -141,3 +178,23 @@ class GoeChargerSwitch(GoeChargerBaseEntity, SwitchEntity):
             return self._attr_icon_off
         else:
             return super().icon
+
+    @property
+    def available(self):
+        """Return True if entity is available."""
+        if self.data_key == Tag.SCH_RULES.key and self.entity_description.idx is not None:
+            if self.coordinator.data is not None and self.data_key in self.coordinator.data:
+                value = self.coordinator.data[self.data_key]
+                if isinstance(value, list):
+                    if len(value) <= int(self.entity_description.idx):
+                        return False
+        return super().available
+
+    def _name_internal(self, device_class_name, platform_translations):
+        name = super()._name_internal(device_class_name, platform_translations)
+        if isinstance(name, str) and self.data_key == Tag.SCH_RULES.key and self.entity_description.idx is not None:
+            sched_string = self.coordinator.schedule_rule_summary(self.coordinator.data[self.data_key], int(self.entity_description.idx))
+            if sched_string is not None and len(sched_string) > 0:
+                return f"{name} [{sched_string}]"
+
+        return name

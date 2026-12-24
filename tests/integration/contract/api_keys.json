@@ -1251,6 +1251,11 @@
    "type": "array",
    "category": "Status"
   },
+  "sch_rules": {
+   "rw": "R/W",
+   "type": "object",
+   "category": "Status"
+  },
   "sch_satur": {
    "rw": "R/W",
    "type": "object",

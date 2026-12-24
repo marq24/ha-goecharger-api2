@@ -535,15 +535,8 @@ class GoeChargerApiV2Bridge:
 
                 return {key: value}
             else:
-                if value is None:
-                    args = f"{key}=null"
-                elif isinstance(value, (bool, int, float)):
-                    args = {key: str(value).lower()}
-                elif isinstance(value, dict):
-                    args = {key: json.dumps(value).replace(' ','')}
-                else:
-                    args = {key: '"'+str(value)+'"'}
-
+                # compact the json (remove all spaces) - since the go-e API does not like spaces in the json string
+                args = {key: json.dumps(value, separators=(",", ":"))}
                 return await self._write_values_int(args, a_result_key = key, a_result_value = value)
 
     async def write_multiple_values_to_keys(self, args, key, value) -> dict:

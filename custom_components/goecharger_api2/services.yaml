@@ -73,3 +73,87 @@ stop_charging:
       selector:
         config_entry:
           integration: "goecharger_api2"
+
+set_schedule:
+  name: Set charger schedule
+  description: Configure one schedule slot using weekdays, times, charging behavior and PV surplus. All provided settings are written in one request.
+  fields:
+    configid:
+      name: Specify the go-eCharger
+      required: false
+      selector:
+        config_entry:
+          integration: "goecharger_api2"
+    index:
+      name: Schedule slot
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+          mode: box
+    enabled:
+      name: Enabled
+      required: true
+      selector:
+        boolean: {}
+    days:
+      name: Weekdays
+      required: true
+      selector:
+        select:
+          translation_key: schedule_weekdays
+          multiple: true
+          options:
+            - monday
+            - tuesday
+            - wednesday
+            - thursday
+            - friday
+            - saturday
+            - sunday
+    start:
+      name: Start time
+      required: true
+      selector:
+        time: {}
+    end:
+      name: End time
+      required: true
+      selector:
+        time: {}
+    behavior:
+      name: Charging behavior
+      required: true
+      selector:
+        select:
+          options:
+            - allow
+            - block
+    pv_surplus:
+      name: Use PV surplus
+      required: false
+      selector:
+        boolean: {}
+
+delete_schedule:
+  name: Delete charger schedule slot
+  description: Remove the selected rule and shift following rules down. Deleting the final rule sends an empty array.
+  fields:
+    configid:
+      name: Specify the go-eCharger
+      required: false
+      selector:
+        config_entry:
+          integration: goecharger_api2
+    index:
+      name: Schedule slot
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+          mode: box
+
