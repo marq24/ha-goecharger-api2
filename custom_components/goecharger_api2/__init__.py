@@ -62,6 +62,7 @@ from .const import (
 )
 from .entity import CustomFriendlyNameEntity
 from .service import GoeChargerApiV2Service, add_config_entry_to_service, remove_config_entry_from_service
+from .frontend import async_register_weekly_card
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -167,6 +168,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
         lang_map = TRANSLATIONS[lang]
     else:
         lang_map = TRANSLATIONS["en"]
+
+    await async_register_weekly_card(hass)
 
     coordinator = GoeChargerDataUpdateCoordinator(hass, config_entry)
     a_pwd = config_entry.data.get(CONF_PASSWORD, None)
