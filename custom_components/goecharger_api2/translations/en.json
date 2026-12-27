@@ -91,7 +91,7 @@
     },
     "stop_charging": {
       "name": "Force changing-OFF (for 5 minutes)",
-      "description": "Will ensure that the go-eCharger will stop charging. After 5 minutes the charger will return to default mode",
+      "description": "Will ensure that the go-eCharger will stop charging. After 5 minutes the charger will return to default mode. Home Assistant *must not be restarted* within these 5 minutes, otherwise resetting the `frc` field will not work!",
       "fields": {
         "configid": {"name":  "Specify the go-eCharger", "description": "The ConfigEntryID of this Integration - Only activate this field, if you have more then one go-eCharger configured in your home assistant installation."}
       }

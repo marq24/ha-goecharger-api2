@@ -91,7 +91,7 @@
     },
     "stop_charging": {
       "name": "Laden stoppen (für 5 Minuten)",
-      "description": "Stellt sicher, dass der go-eCharger den Ladevorgang stoppt. Nach 5 Minuten wird in den Standardmodus zurückgekehrt",
+      "description": "Stellt sicher, dass der go-eCharger den Ladevorgang stoppt. Nach 5 Minuten wird in den Standardmodus zurückgekehrt. Home Assistant darf innerhalb dieser 5 Minuten nicht *neu gestartet werden*, da sonst das zurücksetzen des Feldes `frc` natürlich nicht funktioniert!",
       "fields": {
         "configid": {"name":  "Der zu verwendende go-eCharger", "description": "Die ConfigEntryID der Integration - Aktiviere dieses Feld nur, wenn Du mehr als einen go-eCharger in Deiner HA-Installation konfiguriert hast."}
       }
