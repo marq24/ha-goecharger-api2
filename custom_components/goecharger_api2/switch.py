@@ -29,15 +29,16 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry, add_
                 entity = GoeChargerSwitch(coordinator, description)
                 entities.append(entity)
 
-        for a_idx in range(SCHEDULE_RULE_COUNT):
-            description = ExtSwitchEntityDescription(
-                key=Tag.SCH_RULES.key,
-                idx=a_idx,
-                icon="mdi:calendar-clock",
-                icon_off="mdi:calendar-remove",
-            )
-            entity = GoeChargerSwitch(coordinator, description)
-            entities.append(entity)
+        if coordinator.has_schedule_rules:
+            for a_idx in range(SCHEDULE_RULE_COUNT):
+                description = ExtSwitchEntityDescription(
+                    key=Tag.SCH_RULES.key,
+                    idx=a_idx,
+                    icon="mdi:calendar-clock",
+                    icon_off="mdi:calendar-remove",
+                )
+                entity = GoeChargerSwitch(coordinator, description)
+                entities.append(entity)
     else:
         for description in CONTROLLER_SWITCH_SENSORS:
             entity = GoeChargerSwitch(coordinator, description)
@@ -195,8 +196,9 @@ class GoeChargerSwitch(GoeChargerBaseEntity, SwitchEntity):
     def _name_internal(self, device_class_name, platform_translations):
         name = super()._name_internal(device_class_name, platform_translations)
         if isinstance(name, str) and self.data_key == Tag.SCH_RULES.key and self.entity_description.idx is not None:
-            sched_string = self.coordinator.schedule_rule_summary(self.coordinator.data[self.data_key], int(self.entity_description.idx))
-            if sched_string is not None and len(sched_string) > 0:
-                return f"{name} [{sched_string}]"
+            if self.coordinator.data is not None and self.data_key in self.coordinator.data:
+                sched_string = self.coordinator.schedule_rule_summary(self.coordinator.data[self.data_key], int(self.entity_description.idx))
+                if sched_string is not None and len(sched_string) > 0:
+                    return f"{name} [{sched_string}]"
 
         return name

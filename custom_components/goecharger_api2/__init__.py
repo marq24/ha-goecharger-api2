@@ -206,12 +206,11 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             service = GoeChargerApiV2Service(hass, config_entry, coordinator)
             hass.services.async_register(DOMAIN, SERVICE_SET_PV_DATA, service.set_pv_data,
                                          supports_response=SupportsResponse.OPTIONAL)
-            hass.services.async_register(DOMAIN, SERVICE_SET_SCHEDULE, service.set_schedule,
-                                         supports_response=SupportsResponse.OPTIONAL)
-            hass.services.async_register(DOMAIN, SERVICE_DELETE_SCHEDULE, service.delete_schedule,
-                                         supports_response=SupportsResponse.OPTIONAL)
-            hass.services.async_register(DOMAIN, SERVICE_STOP_CHARGING, service.stop_charging,
-                                         supports_response=SupportsResponse.OPTIONAL)
+            if coordinator.has_schedule_rules:
+                hass.services.async_register(DOMAIN, SERVICE_SET_SCHEDULE, service.set_schedule,
+                                             supports_response=SupportsResponse.OPTIONAL)
+                hass.services.async_register(DOMAIN, SERVICE_DELETE_SCHEDULE, service.delete_schedule,
+                                             supports_response=SupportsResponse.OPTIONAL)
         else:
             # we need to let the service know the config-entry...
             add_config_entry_to_service(config_entry, coordinator)
@@ -245,7 +244,6 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
                 coordinator = hass.data[DOMAIN][config_entry.entry_id]
                 coordinator.cancel_existing_debouncer()
                 coordinator.stop_watchdog()
-                coordinator.clear_data()
                 hass.data[DOMAIN].pop(config_entry.entry_id)
                 if coordinator.intg_type == INTG_TYPE.CHARGER.value:
                     hass.data[DOMAIN][ACTIVE_CHARGER_COUNTER] = hass.data[DOMAIN][ACTIVE_CHARGER_COUNTER] - 1
@@ -256,9 +254,12 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
                         _LOGGER.info(f"async_unload_entry(): Unloading last active go-eCharger - will remove SERVICES")
                         hass.services.async_remove(DOMAIN, SERVICE_SET_PV_DATA)
                         hass.services.async_remove(DOMAIN, SERVICE_STOP_CHARGING)
-                        hass.services.async_remove(DOMAIN, SERVICE_SET_SCHEDULE)
-                        hass.services.async_remove(DOMAIN, SERVICE_DELETE_SCHEDULE)
+                        if coordinator.has_schedule_rules:
+                            hass.services.async_remove(DOMAIN, SERVICE_SET_SCHEDULE)
+                            hass.services.async_remove(DOMAIN, SERVICE_DELETE_SCHEDULE)
 
+                # finally clearing the data...
+                coordinator.clear_data()
     return unload_ok
 
 
@@ -356,6 +357,7 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         self._device_info_model_raw = None
         self.is_loadbalancer_group_id_set = False
         self.limit_to16a = False
+        self._has_schedule_rules = None
         a_comm_mode = self._config_entry.data.get(CONF_PASSWORD, None)
         if a_comm_mode is not None and len(a_comm_mode.strip()) > 0:
             self._comm_mode = COMMUNICATION_MODE_WEBSOCKET
@@ -546,6 +548,7 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         self._RESTART_TRIGGERED = False
         self.cancel_existing_debouncer()
         self._debounced_update_task = None
+        self._has_schedule_rules = None
 
     async def trigger_restart_delayed(self) -> None:
         # Generate a random sleep time between 1 and 5 minutes (60 and 300 seconds)
@@ -886,7 +889,21 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         elif not self._is_core_wallbox and description.key in [Tag.ISO2ENA.key]:
             return False
 
+        # only return Tag.SCH_RULES Sensor, when there is really some data (even an empty list)
+        elif description.key == Tag.SCH_RULES.key:
+            return self.has_schedule_rules
         return True
+
+    @property
+    def has_schedule_rules(self):
+        if self._has_schedule_rules is None:
+            if self.data is not None and len(self.data) > 0:
+                if Tag.SCH_WEEK.key in self.data:
+                    self._has_schedule_rules = True
+                else:
+                    self._has_schedule_rules = False
+        _LOGGER.debug(f"has_schedule_rules() called -> will return {self._has_schedule_rules}")
+        return self._has_schedule_rules
 
 class GoeChargerBaseEntity(CustomFriendlyNameEntity):
     _attr_has_entity_name = True

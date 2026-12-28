@@ -267,7 +267,6 @@ class GoeChargerApiV2Bridge:
             if self.coordinator is not None:
                 await self.coordinator.force_async_update_now()
 
-
     async def read_system(self) -> NonNullDict:
         if self.ws_connected:
             # if we are connected via websocket, then we should not read the system data via HTTP-API
