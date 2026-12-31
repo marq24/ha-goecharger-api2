@@ -18,7 +18,8 @@ from homeassistant.const import (
     CONF_TOKEN,
     CONF_PASSWORD,
     CONF_DELAY,
-    EVENT_HOMEASSISTANT_STARTED
+    EVENT_HOMEASSISTANT_STARTED,
+    Platform
 )
 from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, Event, SupportsResponse, CoreState
@@ -26,6 +27,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as device_reg
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import Entity, EntityDescription
+from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.event import async_track_time_interval, async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -261,6 +263,19 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
                 # finally clearing the data...
                 coordinator.clear_data()
     return unload_ok
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry) -> bool:
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+    # Only handle devices belonging to this integration/config entry
+    if hasattr(device_entry, "config_entry_id") and config_entry.entry_id != device_entry.config_entry_id:
+        return False
+
+    if not any(identifier[0] == DOMAIN for identifier in device_entry.identifiers):
+        return False
+
+    # Allow removing dynamic child devices like vehicles/loadpoints.
+    return coordinator is not None
 
 
 class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
@@ -905,10 +920,11 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         _LOGGER.debug(f"has_schedule_rules() called -> will return {self._has_schedule_rules}")
         return self._has_schedule_rules
 
+
 class GoeChargerBaseEntity(CustomFriendlyNameEntity):
     _attr_has_entity_name = True
 
-    def __init__(self, entity_type:str, coordinator: GoeChargerDataUpdateCoordinator, description: EntityDescription) -> None:
+    def __init__(self, entity_type:Platform, coordinator: GoeChargerDataUpdateCoordinator, description: EntityDescription) -> None:
         super().__init__(coordinator)
 
         # make sure that we keep the CASE of the key!
@@ -943,9 +959,9 @@ class GoeChargerBaseEntity(CustomFriendlyNameEntity):
         self.coordinator = coordinator
 
         if self.coordinator.mode == WAN:
-            self.entity_id = f"{entity_type}.goe_wan_{self.coordinator._serial}_{self._attr_translation_key}".lower()
+            self.entity_id = f"{entity_type.value}.goe_wan_{self.coordinator._serial}_{self._attr_translation_key}".lower()
         else:
-            self.entity_id = f"{entity_type}.goe_{self.coordinator._serial}_{self._attr_translation_key}".lower()
+            self.entity_id = f"{entity_type.value}.goe_{self.coordinator._serial}_{self._attr_translation_key}".lower()
 
         # adding the entity to the coordinator's entities map
         # currently we only need the AMP entity (to adjust min/max & value) - so there
