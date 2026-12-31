@@ -2,14 +2,9 @@ import logging
 from dataclasses import replace
 from typing import Final
 
-from homeassistant.components.number import (
-    DOMAIN as NUMBER_DOMAIN,
-    SERVICE_SET_VALUE,
-    ATTR_VALUE,
-   NumberEntity
-)
+from homeassistant.components.number import NumberEntity, DOMAIN as NUMBER_DOMAIN, NumberService, NumberServiceArgument
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform, ATTR_ENTITY_ID
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -157,10 +152,10 @@ class GoeChargerNumber(GoeChargerBaseEntity, NumberEntity):
                         self.hass.async_create_task(
                             self.hass.services.async_call(
                                 domain=NUMBER_DOMAIN,
-                                service=SERVICE_SET_VALUE,
+                                service=NumberService.SET_VALUE,
                                 service_data= {
-                                    ATTR_ENTITY_ID: a_entity.entity_id,
-                                    ATTR_VALUE: set_new_value,
+                                    NumberServiceArgument.ENTITY_ID: a_entity.entity_id,
+                                    NumberServiceArgument.VALUE: set_new_value,
                                 },
                                 blocking=False,
                             )
