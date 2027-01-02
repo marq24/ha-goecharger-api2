@@ -20,10 +20,11 @@ from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag, IS_TRIGG
 MANUFACTURER: Final = "go-e GmbH [Austria]"
 NAME: Final = "go-e APIv2 Connect"
 DOMAIN: Final = "goecharger_api2"
+UUID_PREFIX: Final = "goeapi2_uid_"
 ISSUE_URL: Final = "https://github.com/marq24/ha-goecharger-api2/issues"
 
 CONFIG_VERSION: Final = 2
-CONFIG_MINOR_VERSION: Final = 1
+CONFIG_MINOR_VERSION: Final = 2
 
 STARTUP_MESSAGE: Final = f"""
 -------------------------------------------------------------------

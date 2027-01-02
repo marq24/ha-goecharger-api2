@@ -1,9 +1,11 @@
 import asyncio
+import json
 import logging
 import random
 import time as time_module
 from collections import ChainMap
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Final
 
 from aiohttp import ClientConnectionError
@@ -22,16 +24,18 @@ from homeassistant.const import (
     Platform
 )
 from homeassistant.components import persistent_notification
-from homeassistant.core import HomeAssistant, Event, SupportsResponse, CoreState
+from homeassistant.core import HomeAssistant, Event, SupportsResponse, CoreState, valid_entity_id
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as device_reg
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.entity import Entity, EntityDescription
+from homeassistant.helpers import entity_registry, device_registry, translation
 from homeassistant.helpers.device_registry import DeviceEntry
+from homeassistant.helpers.entity import Entity, EntityDescription
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval, async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.loader import async_get_integration
+from homeassistant.util.enum import lru_cache
+
 try:
     from homeassistant.helpers.typing import Undefined as HA_UNDEFINED  # type: ignore[attr-defined]
 except ImportError:
@@ -47,10 +51,11 @@ from custom_components.goecharger_api2.pygoecharger_ha import (
 from custom_components.goecharger_api2.pygoecharger_ha.const import SCHEDULE_WEEKDAY_BITS
 from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
 from .const import (
+    DOMAIN,
+    UUID_PREFIX,
     LAN,
     WAN,
     NAME,
-    DOMAIN,
     MANUFACTURER,
     PLATFORMS,
     STARTUP_MESSAGE,
@@ -59,8 +64,7 @@ from .const import (
     SERVICE_SET_SCHEDULE,
     SERVICE_DELETE_SCHEDULE,
     CONF_11KWLIMIT,
-    CONF_INTEGRATION_TYPE,
-    CONFIG_VERSION, CONFIG_MINOR_VERSION
+    CONF_INTEGRATION_TYPE
 )
 from .entity import CustomFriendlyNameEntity
 from .service import GoeChargerApiV2Service, add_config_entry_to_service, remove_config_entry_from_service
@@ -74,34 +78,97 @@ COMMUNICATION_MODE_WEBSOCKET: Final = "WEBSOCKET"
 COMMUNICATION_MODE_HTTPGET: Final = "HTTPGET"
 ACTIVE_CHARGER_COUNTER: Final = "active_charger_counter"
 
+
+@lru_cache(maxsize=1)
+def _load_en_translations_sync() -> dict[str, Any]:
+    _en_translations_path = Path(__file__).resolve().parent / "translations" / "en.json"
+    with _en_translations_path.open(encoding="utf-8") as file:
+        return json.load(file)
+
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     if config_entry.version == 1:
         if config_entry.data is not None and len(config_entry.data) > 0:
-            _LOGGER.debug(f"Migrating configuration from version {config_entry.version}.{config_entry.minor_version}")
+            _LOGGER.info(f"async_migrate_entry(): Migrating configuration from version {config_entry.version}.{config_entry.minor_version}")
             if config_entry.options is not None and len(config_entry.options):
                 new_data = {**config_entry.data, **config_entry.options}
             else:
                 new_data = config_entry.data
-            hass.config_entries.async_update_entry(config_entry, data=new_data, options={}, version=CONFIG_VERSION, minor_version=CONFIG_MINOR_VERSION)
-            _LOGGER.debug(f"Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
+            hass.config_entries.async_update_entry(config_entry, data=new_data, options={}, version=2, minor_version=0)
+            _LOGGER.info(f"async_migrate_entry(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
 
     # migrate device registry entries -> actually we DELETE ALL...
     if config_entry.version == 2 and config_entry.minor_version == 0:
         try:
-            _LOGGER.debug(f"Migrating configuration from version {config_entry.version}.{config_entry.minor_version}")
-            a_device_reg = device_reg.async_get(hass)
+            _LOGGER.info(f"async_migrate_entry(): Migrating configuration from version {config_entry.version}.{config_entry.minor_version}")
+            a_device_reg = device_registry.async_get(hass)
             if a_device_reg is not None:
-                all_devices = device_reg.async_entries_for_config_entry(a_device_reg, config_entry.entry_id)
+                all_devices = device_registry.async_entries_for_config_entry(a_device_reg, config_entry.entry_id)
                 for a_device in all_devices:
                     _LOGGER.debug(f"async_migrate_entry(): PURGING device: {a_device.id}")
                     a_device_reg.async_remove_device(device_id=a_device.id)
-        except BaseException as ex:
-            _LOGGER.warning(f"async_migrate_entry(): failed: {type(ex).__name__} - {ex}")
 
-        hass.config_entries.async_update_entry(config_entry, version=CONFIG_VERSION, minor_version=CONFIG_MINOR_VERSION)
+        except BaseException as ex:
+            _LOGGER.warning(f"async_migrate_entry(): '_migrate_to_2_1' failed: {type(ex).__name__} - {ex}")
+
+        hass.config_entries.async_update_entry(config_entry, version=2, minor_version=1)
         _LOGGER.info(f"async_migrate_entry(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
 
+    if config_entry.version == 2 and config_entry.minor_version == 1:
+        try:
+            await _migrate_to_2_2(hass, config_entry)
+        except BaseException as ex:
+            _LOGGER.warning(f"async_migrate_entry(): '_migrate_to_2_2' failed: {type(ex).__name__} - {ex}")
+
     return True
+
+async def _migrate_to_2_2(hass, config_entry):
+    _LOGGER.info(f"_migrate_to_2_2(): Migrating configuration from version {config_entry.version}.{config_entry.minor_version}")
+    en_entity_keys = (await hass.async_add_executor_job(_load_en_translations_sync)).get("entity", {})
+    a_registry = entity_registry.async_get(hass)
+    serial_part = f"_{config_entry.data.get(CONF_ID)}_"
+    is_wan = config_entry.data.get(CONF_MODE) == WAN
+    entities = entity_registry.async_entries_for_config_entry(a_registry, config_entry.entry_id)
+
+    valid_entities = {}
+    unknown_entities = []
+    for a_entity in entities:
+        entity_id_parts = a_entity.entity_id.split('.')
+        # the 2.1 unique_id:
+        # return f"{DOMAIN}.{self.entity_id.split('.')[1]}".lower()
+
+        a_platform = entity_id_parts[0].lower()
+        valid_platform_entity_ids = en_entity_keys.get(a_platform, {})
+        a_entity_key = entity_id_parts[1].lower()
+
+        # WAN and LAN entity_id should both start with 'goe' (WLAN: goe_wan)
+        if not a_entity_key.startswith("goe"):
+            continue
+        _, sep, a_translation_key = a_entity_key.partition(serial_part)
+        if not sep:
+            continue
+
+        a_internal_key = f"{a_platform}.{a_translation_key}"
+        if a_translation_key in valid_platform_entity_ids:
+            a_obj = {"platform": a_platform, "key": a_translation_key, "entity": a_entity}
+            if a_internal_key in valid_entities:
+                _LOGGER.warning(f"_migrate_to_2_2(): DUPLICATED KEY {a_internal_key} -> existing: {valid_entities[a_internal_key]} | new: {a_obj}")
+            valid_entities[a_internal_key] = a_obj
+        else:
+            # WE CAN NOT MIGRATE to the new unique_ids
+            _LOGGER.warning(f"{a_translation_key} NOT FOUND for {a_platform} - you should/must remove entity: `{a_entity.entity_id}`")
+            unknown_entities.append(a_internal_key)
+
+    if len(unknown_entities) == 0 and len(valid_entities) == len(entities):
+        for a_internal_key, a_obj in valid_entities.items():
+            updated_unique_id = f"{UUID_PREFIX}{a_obj['platform']}.{'goe_wlan' if is_wan else 'goe'}{serial_part}{a_obj["key"]}".lower()
+            a_entity = a_obj["entity"]
+            _LOGGER.debug(f"_migrate_to_2_2(): Entity ID: {a_entity.entity_id}, Unique ID: {a_entity.unique_id} will be updated to NEW Unique ID: {updated_unique_id}")
+            a_registry.async_update_entity(a_entity.entity_id, new_unique_id=updated_unique_id)
+
+        hass.config_entries.async_update_entry(config_entry, version=2, minor_version=2)
+        _LOGGER.info(f"_migrate_to_2_2(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
+    else:
+        _LOGGER.warning(f"_migrate_to_2_2(): NOT ALL entities could be migrated - len(unknown_entities) {len(unknown_entities)} > 0 OR len(valid_entities) {len(valid_entities)} != len(entities) {len(entities)} -> migration NOT COMPLETED!")
 
 
 async def async_setup(hass: HomeAssistant, config: dict):  # pylint: disable=unused-argument
@@ -328,6 +395,8 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
 
         lang = hass.config.language.lower()
         self.name = config_entry.title
+        # only if the migraton was successful, we're going to use our new uuids!
+        self.use_v2_2_uuids = config_entry.version >= 2 and config_entry.minor_version >= 2
 
         # are we a charger or a controller ?! (by default we are obvious a go-eCharger)
         self.intg_type = INTG_TYPE.CHARGER.value
@@ -402,7 +471,7 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
         _LOGGER.debug(f"call_later_update_device_registry(): called with '{now}'")
         if self._comm_mode == COMMUNICATION_MODE_WEBSOCKET:
             if self.hass is not None:
-                a_device_reg = device_reg.async_get(self.hass)
+                a_device_reg = device_registry.async_get(self.hass)
                 if self._device_info_dict is None or len(self._device_info_dict) == 0 or "identifiers" not in self._device_info_dict:
                     _LOGGER.info(f"call_later_update_device_registry(): device registry update skipped - no identifiers available yet")
                     return
@@ -960,8 +1029,10 @@ class GoeChargerBaseEntity(CustomFriendlyNameEntity):
 
         if self.coordinator.mode == WAN:
             self.entity_id = f"{entity_type.value}.goe_wan_{self.coordinator._serial}_{self._attr_translation_key}".lower()
+            self._v2_2uuid = f"{UUID_PREFIX}{entity_type.value}.goe_wan_{self.coordinator._serial}_{self._attr_translation_key}".lower()
         else:
             self.entity_id = f"{entity_type.value}.goe_{self.coordinator._serial}_{self._attr_translation_key}".lower()
+            self._v2_2uuid = f"{UUID_PREFIX}{entity_type.value}.goe_{self.coordinator._serial}_{self._attr_translation_key}".lower()
 
         # adding the entity to the coordinator's entities map
         # currently we only need the AMP entity (to adjust min/max & value) - so there
@@ -983,7 +1054,11 @@ class GoeChargerBaseEntity(CustomFriendlyNameEntity):
     @property
     def unique_id(self):
         """Return a unique ID to use for this entity."""
-        return f"{DOMAIN}.{self.entity_id.split('.')[1]}".lower()
+        if self.coordinator.use_v2_2_uuids:
+            return self._v2_2uuid
+        else:
+            # migration to 2.2 was not completed yet!
+            return f"{DOMAIN}.{self.entity_id.split('.')[1]}".lower()
 
     def _friendly_name_internal(self) -> str | None:
         """Return the friendly name.
