@@ -48,7 +48,6 @@ from custom_components.goecharger_api2.pygoecharger_ha import (
     TargetedEvent,
     NonNullDict
 )
-from custom_components.goecharger_api2.pygoecharger_ha.const import SCHEDULE_WEEKDAY_BITS
 from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
 from .const import (
     DOMAIN,
@@ -350,42 +349,6 @@ class GoeChargerDataUpdateCoordinator(DataUpdateCoordinator):
     _debounced_update_task: asyncio.Task | None = None
     _watchdog = None
     _ws_start_task: asyncio.Task | None = None
-
-    def schedule_rule_summary(self,rules: list, index: int, short: bool = False) -> str | None:
-        """Return a localized schedule summary (1-based index)."""
-        if not isinstance(rules, list) or not 0 <= index < len(rules):
-            return None
-
-        rule = rules[index]
-        if not isinstance(rule, dict):
-            return None
-        weekdays = rule.get("weekdays", 0)
-        if type(weekdays) is not int or not 0 <= weekdays <= 127:
-            return None
-
-        translations = self.lang_map["sch_rules"]
-        days = [translations[day] for day, bit in SCHEDULE_WEEKDAY_BITS.items() if weekdays & bit]
-        try:
-            begin = rule["begin"]
-            end = rule["end"]
-
-            start_time = f"{begin[0]:02d}:{begin[1]:02d}"
-            end_time = f"{end[0]:02d}:{end[1]:02d}"
-
-        except (KeyError, IndexError, TypeError, ValueError):
-            return None
-
-        control = rule.get("control")
-        if type(control) is not int or control not in (1, 2, 3, 4):
-            return None
-
-        behavior = "allow" if control in (1, 3) else "block"
-        pv_surplus = control in (3, 4)
-
-        prefix = "" if short else f"{self.lang_map.get(behavior, 'allow')} "
-        suffix = f" ({self.lang_map['with_pv_plus']})" if pv_surplus and not short else ""
-
-        return f"{prefix}{', '.join(days)}, {start_time} - {end_time}{suffix}"
 
     def __init__(self, hass: HomeAssistant, config_entry):
         self._watchdog = None

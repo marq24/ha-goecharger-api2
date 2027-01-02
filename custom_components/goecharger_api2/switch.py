@@ -14,6 +14,7 @@ from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
 
 from . import GoeChargerDataUpdateCoordinator, GoeChargerBaseEntity
 from .const import DOMAIN, SWITCH_SENSORS, CONTROLLER_SWITCH_SENSORS, ExtSwitchEntityDescription
+from .schedule import schedule_rule_attributes
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -193,12 +194,21 @@ class GoeChargerSwitch(GoeChargerBaseEntity, SwitchEntity):
                         return False
         return super().available
 
-    def _name_internal(self, device_class_name, platform_translations):
-        name = super()._name_internal(device_class_name, platform_translations)
-        if isinstance(name, str) and self.data_key == Tag.SCH_RULES.key and self.entity_description.idx is not None:
-            if self.coordinator.data is not None and self.data_key in self.coordinator.data:
-                sched_string = self.coordinator.schedule_rule_summary(self.coordinator.data[self.data_key], int(self.entity_description.idx))
-                if sched_string is not None and len(sched_string) > 0:
-                    return f"{name} [{sched_string}]"
+    @property
+    def extra_state_attributes(self):
+        if self.data_key != Tag.SCH_RULES.key or self.entity_description.idx is None:
+            return None
 
-        return name
+        rules = (self.coordinator.data or {}).get(self.data_key)
+        if not isinstance(rules, list):
+            return None
+
+        attributes = schedule_rule_attributes(
+            rules, int(self.entity_description.idx), self.coordinator.lang_map
+        )
+        if attributes is None:
+            return None
+
+        attributes.pop("enabled", None)
+        attributes.pop("index", None)
+        return attributes

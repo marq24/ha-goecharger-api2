@@ -12,9 +12,9 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from custom_components.goecharger_api2.pygoecharger_ha import INTG_TYPE
 from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
-from custom_components.goecharger_api2.pygoecharger_ha.const import SCHEDULE_WEEKDAY_BITS, SCHEDULE_WEEKDAY_IN_WEEK_BITS
 from . import GoeChargerDataUpdateCoordinator, GoeChargerBaseEntity
 from .const import DOMAIN, SENSOR_SENSORS, CONTROLLER_SENSOR_SENSORS, ExtSensorEntityDescription
+from .schedule import schedule_rule_attributes
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,34 +71,10 @@ class GoeChargerSensor(GoeChargerBaseEntity, SensorEntity, RestoreEntity):
         if not isinstance(rules, list):
             return {"rules": []}
         displayed = []
-        for index, raw in enumerate(rules, 1):
-            if not isinstance(raw, dict):
-                continue
-
-            rule = dict(raw)
-            rule["short"] = self.coordinator.schedule_rule_summary(rules, index - 1, short=True)
-
-            mask = rule.pop("weekdays", None)
-            if type(mask) is int and 0 <= mask <= 127:
-                rule["days"] = [day for day, bit in SCHEDULE_WEEKDAY_BITS.items() if mask & bit]
-                rule["days_in_week"] = [int(day) for day, bit in SCHEDULE_WEEKDAY_IN_WEEK_BITS.items() if mask & bit]
-            else:
-                rule["days"] = []
-                rule["days_in_week"] = []
-
-            for api_field, display_field in (("begin", "start"), ("end", "end")):
-                value = rule.pop(api_field, None)
-                if (isinstance(value, (list, tuple)) and len(value) >= 3
-                        and all(type(part) is int for part in value[:3])
-                        and 0 <= value[0] <= 23 and 0 <= value[1] <= 59 and 0 <= value[2] <= 59):
-                    rule[display_field] = f"{value[0]:02d}:{value[1]:02d}:{value[2]:02d}"
-                else:
-                    rule[display_field] = None
-            control = rule.pop("control", None)
-            if control in (1, 2, 3, 4):
-                rule["behavior"] = "allow" if control in (1, 3) else "block"
-                rule["pv_surplus"] = control in (3, 4)
-            displayed.append({"index": index, **rule})
+        for index in range(len(rules)):
+            rule = schedule_rule_attributes(rules, index, self.coordinator.lang_map)
+            if rule is not None:
+                displayed.append(rule)
         return {"rules": displayed}
 
     @property
