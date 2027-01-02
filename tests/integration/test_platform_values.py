@@ -24,6 +24,7 @@ from custom_components.goecharger_api2.number import GoeChargerNumber
 from custom_components.goecharger_api2.select import GoeChargerSelect
 from custom_components.goecharger_api2.sensor import GoeChargerSensor
 from custom_components.goecharger_api2.switch import GoeChargerSwitch
+from custom_components.goecharger_api2.pygoecharger_ha.keys import Tag
 
 from .factories import make_coordinator
 
@@ -148,6 +149,37 @@ async def test_sensor_date_state_is_unknown_without_value(hass):
 async def test_sensor_date_state_passes_the_value_through(hass):
     sensor, _ = _sensor(hass, {"x": "2026-10-29"}, key="x", device_class=SensorDeviceClass.DATE)
     assert sensor.state == "2026-10-29"
+
+
+async def test_schedule_switch_attributes_match_its_sensor_rule(hass):
+    rules = [{
+        "enabled": True,
+        "weekdays": 1,
+        "begin": [8, 0, 0],
+        "end": [9, 0, 0],
+        "control": 1,
+    }]
+    coordinator = make_coordinator(hass, data={Tag.SCH_RULES.key: rules})
+    switch = GoeChargerSwitch(
+        coordinator, SwitchDesc(key=Tag.SCH_RULES.key, idx=0)
+    )
+    sensor = GoeChargerSensor(coordinator, SensorDesc(key=Tag.SCH_RULES.key))
+    name = switch._name_internal(None, {})
+
+    expected_attributes = dict(sensor.extra_state_attributes["rules"][0])
+    expected_attributes.pop("enabled")
+    expected_attributes.pop("index")
+    assert switch.extra_state_attributes == expected_attributes
+
+    rules[0]["weekdays"] = 2
+    updated_expected = dict(sensor.extra_state_attributes["rules"][0])
+    updated_expected.pop("enabled")
+    updated_expected.pop("index")
+    assert switch.extra_state_attributes == updated_expected
+    assert "short" in switch.extra_state_attributes
+    assert "enabled" not in switch.extra_state_attributes
+    assert "index" not in switch.extra_state_attributes
+    assert switch._name_internal(None, {}) == name
 
 
 # ----------------------------------------------------------------------------- number
